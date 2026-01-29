@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Weekly Plan</title>
+  <style>
+    :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+    body { margin: 0; background:#f6f6f7; color:#111; }
+    header { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #e7e7ea; padding: 14px 16px; z-index: 10; }
+    h1 { margin: 0; font-size: 16px; }
+    .sub { margin-top: 4px; color:#666; font-size: 12px; }
+    main { max-width: 1100px; margin: 0 auto; padding: 14px; display: grid; gap: 12px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap: wrap; }
+    .card { background:#fff; border:1px solid #e7e7ea; border-radius: 14px; padding: 12px; }
+    .days { display:grid; gap: 10px; grid-template-columns: 1fr; }
+    @media (min-width: 980px) { .days { grid-template-columns: 1fr 1fr; } }
+    h2 { margin: 0 0 10px; font-size: 14px; }
+    h3 { margin: 0 0 8px; font-size: 13px; }
+    .pill { display:inline-flex; align-items:center; gap:8px; padding: 7px 10px; border-radius: 999px; border:1px solid #e7e7ea; background:#fafafa; font-size: 12px; }
+    input, select { padding: 10px; border-radius: 10px; border:1px solid #d9d9de; width: 100%; box-sizing: border-box; }
+    button { padding: 10px 12px; border-radius: 10px; border: 1px solid #d9d9de; background:#111; color:#fff; cursor:pointer; }
+    button.secondary { background:#fff; color:#111; }
+    button.danger { background:#fff; color:#b00020; border-color:#ffd7df; }
+    .list { display:grid; gap: 8px; }
+    .item { display:flex; align-items:flex-start; gap: 10px; border:1px solid #eee; border-radius: 12px; padding: 10px; }
+    .item input[type="checkbox"] { width: 18px; height: 18px; margin-top: 2px; }
+    .item .txt { flex: 1; }
+    .item .txt .title { font-size: 13px; }
+    .item.done .title { text-decoration: line-through; color:#666; }
+    .split { display:grid; gap: 10px; grid-template-columns: 1fr; }
+    @media (min-width: 720px) { .split { grid-template-columns: 1fr 1fr; } }
+    .grid4 { display:grid; gap: 10px; grid-template-columns: 1fr; }
+    @media (min-width: 980px) { .grid4 { grid-template-columns: 1fr 1fr; } }
+    .muted { color:#666; font-size: 12px; }
+    .small { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Weekly Workouts + Meals</h1>
+    <div class="sub" id="weekLabel"></div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Quick add</h2>
+
+      <div class="split">
+        <div>
+          <label class="small">Day</label>
+          <select id="daySelect"></select>
+        </div>
+        <div>
+          <label class="small">Category</label>
+          <select id="catSelect">
+            <option value="workouts">Workout</option>
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="snack">Snack</option>
+            <option value="dinner">Dinner</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <label class="small">Type what you’re doing/eating</label>
+        <input id="textInput" placeholder='Examples: "Upper body + deep core" or "Greek yogurt bowl"' />
+      </div>
+
+      <div class="row" style="margin-top:10px;">
+        <button id="addBtn">Add</button>
+        <button id="addSample" class="secondary">Load sample week</button>
+        <span class="pill" id="progressPill"></span>
+      </div>
+    </section>
+
+    <section class="days" id="daysGrid"></section>
+
+    <section class="card">
+      <h2>Tools</h2>
+      <div class="row">
+        <button id="clearChecks" class="secondary">Clear checkmarks</button>
+        <button id="newWeek" class="secondary">Start new week (keeps items)</button>
+        <button id="resetAll" class="danger">Reset everything</button>
+        <button id="exportBtn" class="secondary">Export</button>
+      </div>
+      <div class="muted" style="margin-top:8px;">
+        iPhone tip: open this file in Safari → Share → <b>Add to Home Screen</b>.
+      </div>
+    </section>
+  </main>
+
+<script>
+  const KEY = "weekly_plan_v2";
+  const dayNames = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+  const mealCats = ["breakfast","lunch","snack","dinner"];
+  const allCats = ["workouts", ...mealCats];
+
+  function startOfWeek(d) {
+    const date = new Date(d);
+    const day = date.getDay(); // 0 Sun ... 6 Sat
+    const diff = (day === 0 ? -6 : 1) - day; // Monday start
+    date.setDate(date.getDate() + diff);
+    date.setHours(0,0,0,0);
+    return date;
+  }
+  function isoDate(d) {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth()+1).padStart(2,"0");
+    const dd = String(d.getDate()).padStart(2,"0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  function prettyRange(weekStart) {
+    const end = new Date(weekStart);
+    end.setDate(end.getDate() + 6);
+    const opts = { month:"short", day:"numeric" };
+    const a = weekStart.toLocaleDateString(undefined, opts);
+    const b = end.toLocaleDateString(undefined, opts);
+    return `${a} – ${b}`;
+  }
+  function uid() {
+    return Math.random().toString(36).slice(2, 10) + "-" + Date.now().toString(36);
+  }
+
+  function freshState() {
+    const ws = startOfWeek(new Date());
+    const blankDay = () => ({
+      workouts: [],
+      breakfast: [],
+      lunch: [],
+      snack: [],
+      dinner: []
+    });
+    return {
+      weekStart: isoDate(ws),
+      items: dayNames.reduce((acc, day) => (acc[day] = blankDay(), acc), {})
+    };
+  }
+
+  function loadState() {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return freshState();
+    try { return JSON.parse(raw); }
+    catch { localStorage.removeItem(KEY); return freshState(); }
+  }
+  function saveState(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
+
+  const state = loadState();
+  if (!state.weekStart) state.weekStart = isoDate(startOfWeek(new Date()));
+
+  const weekLabel = document.getElementById("weekLabel");
+  const daySelect = document.getElementById("daySelect");
+  const catSelect = document.getElementById("catSelect");
+  const textInput = document.getElementById("textInput");
+  const daysGrid = document.getElementById("daysGrid");
+  const progressPill = document.getElementById("progressPill");
+
+  function renderWeekLabel() {
+    const ws = new Date(state.weekStart + "T00:00:00");
+    weekLabel.textContent = `Week of ${ws.toLocaleDateString(undefined, { weekday:"long", month:"short", day:"numeric" })} (${prettyRange(ws)})`;
+  }
+  function renderDaySelect() {
+    daySelect.innerHTML = "";
+    dayNames.forEach(d => {
+      const opt = document.createElement("option");
+      opt.value = d; opt.textContent = d;
+      daySelect.appendChild(opt);
+    });
+  }
+
+  function calcProgress() {
+    let total = 0, done = 0;
+    for (const day of dayNames) {
+      for (const cat of allCats) {
+        (state.items[day][cat] || []).forEach(it => { total++; if (it.done) done++; });
+      }
+    }
+    return { total, done };
+  }
+  function renderProgress() {
+    const { total, done } = calcProgress();
+    progressPill.textContent = total ? `Checked off: ${done}/${total}` : `Add items for this week`;
+  }
+
+  function renderItem(day, cat, item) {
+    const div = document.createElement("div");
+    div.className = "item" + (item.done ? " done" : "");
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!item.done;
+    cb.onchange = () => {
+      item.done = cb.checked;
+      saveState(state);
+      render();
+    };
+
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    const title = document.createElement("div");
+    title.className = "title";
+    title.textContent = item.text;
+    txt.appendChild(title);
+
+    const del = document.createElement("button");
+    del.className = "secondary danger";
+    del.textContent = "Delete";
+    del.onclick = () => {
+      state.items[day][cat] = state.items[day][cat].filter(x => x.id !== item.id);
+      saveState(state);
+      render();
+    };
+
+    div.appendChild(cb);
+    div.appendChild(txt);
+    div.appendChild(del);
+    return div;
+  }
+
+  function render() {
+    renderWeekLabel();
+    renderProgress();
+    daysGrid.innerHTML = "";
+
+    dayNames.forEach(day => {
+      const dayCard = document.createElement("section");
+      dayCard.className = "card";
+
+      const head = document.createElement("div");
+      head.className = "row";
+      head.style.justifyContent = "space-between";
+
+      const title = document.createElement("h2");
+      title.textContent = day;
+
+      const clearDayBtn = document.createElement("button");
+      clearDayBtn.className = "secondary";
+      clearDayBtn.textContent = "Clear day";
+      clearDayBtn.onclick = () => {
+        for (const cat of allCats) state.items[day][cat] = [];
+        saveState(state);
+        render();
+      };
+
+      head.appendChild(title);
+      head.appendChild(clearDayBtn);
+
+      const grid = document.createElement("div");
+      grid.className = "grid4";
+
+      // Workouts column
+      const wBox = document.createElement("div");
+      wBox.innerHTML = `<h3>Workouts</h3>`;
+      const wList = document.createElement("div");
+      wList.className = "list";
+      (state.items[day].workouts || []).forEach(item => wList.appendChild(renderItem(day, "workouts", item)));
+      wBox.appendChild(wList);
+
+      // Meals column (4 sections)
+      const mBox = document.createElement("div");
+      mBox.innerHTML = `<h3>Meals</h3>`;
+
+      mealCats.forEach(cat => {
+        const label = cat.charAt(0).toUpperCase() + cat.slice(1);
+        const section = document.createElement("div");
+        section.style.marginTop = "10px";
+        section.innerHTML = `<div class="small" style="font-weight:600; margin-bottom:6px;">${label}</div>`;
+        const list = document.createElement("div");
+        list.className = "list";
+        (state.items[day][cat] || []).forEach(item => list.appendChild(renderItem(day, cat, item)));
+        section.appendChild(list);
+        mBox.appendChild(section);
+      });
+
+      grid.appendChild(wBox);
+      grid.appendChild(mBox);
+
+      dayCard.appendChild(head);
+      dayCard.appendChild(grid);
+      daysGrid.appendChild(dayCard);
+    });
+  }
+
+  function addItem() {
+    const day = daySelect.value;
+    const cat = catSelect.value; // workouts/breakfast/lunch/snack/dinner
+    const text = textInput.value.trim();
+    if (!text) return;
+
+    state.items[day][cat].push({ id: uid(), text, done: false });
+    textInput.value = "";
+    saveState(state);
+    render();
+  }
+
+  document.getElementById("addBtn").onclick = addItem;
+  textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addItem(); });
+
+  document.getElementById("clearChecks").onclick = () => {
+    for (const day of dayNames) {
+      for (const cat of allCats) {
+        (state.items[day][cat] || []).forEach(it => it.done = false);
+      }
+    }
+    saveState(state);
+    render();
+  };
+
+  document.getElementById("newWeek").onclick = () => {
+    state.weekStart = isoDate(startOfWeek(new Date()));
+    // keep items but clear checkmarks
+    for (const day of dayNames) {
+      for (const cat of allCats) {
+        (state.items[day][cat] || []).forEach(it => it.done = false);
+      }
+    }
+    saveState(state);
+    render();
+  };
+
+  document.getElementById("resetAll").onclick = () => {
+    if (!confirm("Reset everything (all days, all items) on this device?")) return;
+    localStorage.removeItem(KEY);
+    location.reload();
+  };
+
+  document.getElementById("exportBtn").onclick = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "weekly-plan-export.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  document.getElementById("addSample").onclick = () => {
+    const add = (day, cat, text) => state.items[day][cat].push({ id: uid(), text, done:false });
+
+    // Clear first
+    for (const day of dayNames) for (const cat of allCats) state.items[day][cat] = [];
+
+    add("Monday","workouts","Lower body + deep core");
+    add("Monday","breakfast","Greek yogurt bowl");
+    add("Monday","lunch","Ground turkey bowl");
+    add("Monday","snack","Rice cake + almond butter + fruit");
+    add("Monday","dinner","Salmon + veggie + potato");
+
+    add("Tuesday","workouts","Walk + mobility");
+    add("Tuesday","breakfast","Yogurt bowl");
+    add("Tuesday","lunch","Deli turkey sandwich");
+    add("Tuesday","snack","Protein shake");
+    add("Tuesday","dinner","Chicken + rice + veggies");
+
+    saveState(state);
+    render();
+  };
+
+  renderDaySelect();
+  render();
+</script>
+</body>
+</html>
